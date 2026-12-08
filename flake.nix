@@ -1,5 +1,5 @@
 {
-  description = "C/C++ learning environment with Clang, libc++, and Qt";
+  description = "C/C++ development environment with GCC and Qt";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
@@ -8,67 +8,61 @@
   outputs = { nixpkgs, ... }:
     let
       lib = nixpkgs.lib;
-      forAllSystems = lib.genAttrs lib.systems.flakeExposed;
+      forAllSystems = lib.genAttrs [
+        "x86_64-linux"
+        "aarch64-linux"
+      ];
     in
     {
       devShells = forAllSystems (system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
-          clangPkgs = pkgs.llvmPackages_19;
-
-          wrappedClangScanDeps = pkgs.writeShellScriptBin "clang-scan-deps" ''
-            real="${clangPkgs.clang-unwrapped}/bin/clang-scan-deps"
-
-            exec "$real" "$@" \
-              -stdlib=libc++ \
-              -isystem "${clangPkgs.libcxx.dev}/include/c++/v1" \
-              -isystem "${clangPkgs.libunwind.dev}/include" \
-              -isystem "${pkgs.glibc.dev}/include"
-          '';
         in
         {
-          default = pkgs.mkShell.override {
-            stdenv = clangPkgs.libcxxStdenv;
-          } {
+          default = pkgs.mkShell {
             nativeBuildInputs = with pkgs; [
-              wrappedClangScanDeps
+              # Formatting, LSP and static analysis
+              clang-tools
 
-              clangPkgs.clang
-              clangPkgs.clang-tools
-              clangPkgs.lldb
+              # Debugging
+              gdb
 
+              # Build tools
               cmake
               ninja
               gnumake
               pkg-config
+              bear
 
+              # Binary inspection
+              binutils
+
+              # Qt
               qt6.wrapQtAppsHook
             ];
 
             buildInputs = with pkgs; [
-              clangPkgs.libcxx
-              clangPkgs.libunwind
-
               qt6.qtbase
               qt6.qttools
             ];
 
             shellHook = ''
-              export CC=clang
-              export CXX=clang++
+              export CC="${pkgs.stdenv.cc}/bin/gcc"
+              export CXX="${pkgs.stdenv.cc}/bin/g++"
 
-              export CLANGD_FLAGS="--query-driver=$(which clang),$(which clang++)"
+              export CLANGD_FLAGS="--query-driver=$CC,$CXX"
+              export CMAKE_EXPORT_COMPILE_COMMANDS=ON
 
-              export CMAKE_PREFIX_PATH=${pkgs.qt6.qtbase}
+              echo "C/C++ development shell loaded"
+              echo "CC  = $CC"
+              echo "CXX = $CXX"
+              echo ""
 
-              echo "C/C++ dev shell loaded with Clang + libc++ + Qt"
-              echo "CC              = $(which clang)"
-              echo "CXX             = $(which clang++)"
-              echo "clang-scan-deps = $(which clang-scan-deps)"
-              echo "CLANGD_FLAGS    = $CLANGD_FLAGS"
-              echo "Qt version:"
-              ${pkgs.qt6.qtbase}/bin/qmake --version | head -n 2
-              clang --version | head -n 1
+              gcc --version | head -n 1
+              g++ --version | head -n 1
+              clangd --version | head -n 1
+              clang-format --version
+              gdb --version | head -n 1
             '';
           };
         });
